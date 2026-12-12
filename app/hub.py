@@ -487,17 +487,35 @@ class Monitor:
         from .api import validate as local_validate
         from .auth import ServiceUser
         res = validate_all(lambda: local_validate(ServiceUser("hub:monitor")))
+        failing, passing = {}, {}   # check name -> [(bot, detail)], gathered across bots
         for bot, r in res["bots"].items():
             for c in r["checks"]:
                 k = (bot, c["name"])
                 prev = self.failing.get(k, "ok")
                 if c["level"] == "fail" and prev != "fail":
-                    alerts.raise_alert("warn", bot, "validation", f"{LABELS[bot]}: check failing: {c['name']}",
-                                       c.get("detail", ""), key=f"val:{bot}:{c['name']}", cooldown=6 * 3600)
+                    failing.setdefault(c["name"], []).append((bot, c.get("detail", "")))
                 elif c["level"] != "fail" and prev == "fail":
-                    alerts.raise_alert("info", bot, "validation", f"{LABELS[bot]}: check passing again: {c['name']}",
-                                       c.get("detail", ""), cooldown=0)
+                    passing.setdefault(c["name"], []).append((bot, c.get("detail", "")))
                 self.failing[k] = c["level"]
+        # the same check failing on several bots at once (an Alpaca outage, a network problem) is one alert
+        for name, hits in failing.items():
+            self._validation_alert("warn", name, hits, "failing", 6 * 3600)
+        for name, hits in passing.items():
+            self._validation_alert("info", name, hits, "passing again", 0)
+
+    @staticmethod
+    def _validation_alert(level: str, name: str, hits: list, state: str, cooldown: int):
+        if len(hits) == 1:
+            bot, detail = hits[0]
+            alerts.raise_alert(level, bot, "validation", f"{LABELS[bot]}: check {state}: {name}", detail,
+                               key=f"val:{bot}:{name}:{state}", cooldown=cooldown)
+            return
+        who = [LABELS[b] for b, _d in hits]
+        names = ", ".join(who[:-1]) + " and " + who[-1]
+        details = list(dict.fromkeys(d for _b, d in hits if d))
+        msg = details[0] if len(details) == 1 else "\n".join(f"{LABELS[b]}: {d}" for b, d in hits if d)
+        alerts.raise_alert(level, "hub", "validation", f"{names}: check {state}: {name}", msg,
+                           key=f"val:many:{name}:{state}", cooldown=cooldown)
 
     def check_backup(self):
         hour = int(get_setting("backup_hour", 3))

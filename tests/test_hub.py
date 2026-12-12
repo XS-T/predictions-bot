@@ -630,3 +630,21 @@ def test_restarts_are_alerted_with_the_memory_hint(bots, sent):
     bots.pcbp["runtime"] = {"started_at": 4000, "mem_limit_mb": 512.0}
     m.check_bots()
     assert [x for x in sent if x[1] == "pcbp" and "3 times" in x[3] and x[0] == "error"]
+
+
+def test_the_same_check_failing_on_several_bots_is_one_alert(bots, sent):
+    """An Alpaca outage makes every bot fail 'Alpaca account reachable' at once: one alert, not one per bot."""
+    down = {"name": "Alpaca account reachable", "ok": False, "level": "fail", "detail": "Alpaca unreachable since 13:23"}
+    bots.validate_of["cptb"] = [down]
+    bots.validate_of["pcbp"] = [down]
+    m = hub.Monitor()
+    m.check_validation()
+    titles = [x[3] for x in sent if "Alpaca account reachable" in x[3]]
+    assert len(titles) == 1 and "CPTB" in titles[0] and "PCBP" in titles[0], titles
+    assert not [t for t in titles if t.startswith("CPTB: ")]
+    bots.validate_of["cptb"] = [{**down, "ok": True, "level": "ok", "detail": "ACTIVE"}]
+    bots.validate_of["pcbp"] = [{**down, "ok": True, "level": "ok", "detail": "ACTIVE"}]
+    m.last_validate = 0
+    m.check_validation()
+    back = [x[3] for x in sent if "passing again: Alpaca account reachable" in x[3]]
+    assert len(back) == 1 and "CPTB" in back[0] and "PCBP" in back[0]

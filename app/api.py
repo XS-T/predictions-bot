@@ -1,3 +1,4 @@
+import time
 import re
 import threading
 
@@ -9,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from . import runtime
+from .alpaca_client import outage as alpaca_outage
 from . import advisors, config
 from .auth import (COOKIE, check_pw, current_user, hash_pw, make_token, rate_limited, record_fail, role_of)
 from .brokers import AlpacaBroker, alpaca_selftest, get_broker
@@ -926,12 +928,18 @@ def validate(user: User = Auth):
             + f" · up {rt['uptime_s'] / 3600:.1f}h", warn=True)
     es = engine.status
     tick_age = nowt - es["last_tick"] if es.get("last_tick") else None
-    add("Engine running", es.get("running") and tick_age is not None and tick_age < 180,
-        f"last tick {tick_age:.0f}s ago" if tick_age is not None else "no tick yet")
+    starting = rt["uptime_s"] < 600 and tick_age is None  # just started: first sync can take minutes
+    add("Engine running", (es.get("running") and tick_age is not None and tick_age < 180) or starting,
+        f"last tick {tick_age:.0f}s ago" if tick_age is not None else
+        ("starting up (first data sync)" if starting else "no tick yet"))
     acct = es.get("account") or {}
-    add("Alpaca account reachable", bool(acct) and not acct.get("error"),
-        acct.get("error") or (f"{acct.get('status', '?')} · crypto {acct.get('crypto_status', '?')} · equity "
-                              f"${float(acct.get('equity') or 0):,.2f}" if acct else "not synced yet"))
+    down = alpaca_outage()
+    add("Alpaca account reachable", (bool(acct) and not acct.get("error")) or (not acct and starting),
+        (f"Alpaca unreachable since {time.strftime('%H:%M', time.localtime(down['since']))} ({down['error']}) - "
+         f"often Alpaca maintenance (status.alpaca.markets); the bot keeps retrying and doesn't trade meanwhile"
+         if down else acct.get("error")) if acct.get("error") or down else
+        (f"{acct.get('status', '?')} · crypto {acct.get('crypto_status', '?')} · equity "
+         f"${float(acct.get('equity') or 0):,.2f}" if acct else "starting up" if starting else "not synced yet"))
     stale = []
     for sym in st["symbols"]:
         h = load_candles(sym, "1h", limit=1)
