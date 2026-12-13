@@ -3,6 +3,7 @@ import re
 import threading
 
 import numpy as np
+from fastapi.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -68,7 +69,7 @@ async def audit_changes(request: Request, call_next):
         return resp  # login writes its own, richer entry; marking alerts read isn't worth logging
     try:
         from . import audit
-        audit.record_request(request, body, resp.status_code)
+        await run_in_threadpool(audit.record_request, request, body, resp.status_code)
     except Exception as e:  # noqa: BLE001  (auditing must never break the dashboard)
         log(f"Audit log write failed: {e}", "warn")
     return resp
@@ -926,6 +927,8 @@ def validate(user: User = Auth):
         add("Memory", lim is None or peak is None or peak < 0.85 * lim,
             (f"peak {peak:.0f} MB of {lim:.0f} MB limit" if lim and peak else f"peak {peak or 0:.0f} MB, no limit set")
             + f" · up {rt['uptime_s'] / 3600:.1f}h", warn=True)
+    if runtime.LAST_UNCLEAN and rt["uptime_s"] < 86400:
+        add("Restarts", False, runtime.LAST_UNCLEAN, warn=True)
     es = engine.status
     tick_age = nowt - es["last_tick"] if es.get("last_tick") else None
     starting = rt["uptime_s"] < 600 and tick_age is None  # just started: first sync can take minutes
