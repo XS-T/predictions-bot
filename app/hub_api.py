@@ -262,6 +262,64 @@ def alert_test(user: User = Admin):
     return {"result": res}
 
 
+# ------------------------------------------------------------------ AI assist (optional)
+@router.get("/api/assist")
+def assist_get(user: User = Admin):
+    from . import assist
+    return {**assist.public_config(), "reviews": get_setting("assist_reviews", {}) or {},
+            "history": (get_setting("assist_history", []) or [])[:20]}
+
+
+@router.get("/api/assist/models")
+def assist_models(provider: str, fresh: bool = False, user: User = Admin):
+    from . import assist
+    if provider not in assist.PROVIDERS:
+        raise HTTPException(400, "Provider must be openrouter or zai")
+    try:
+        return {"provider": provider, "models": assist.list_models(provider, fresh)}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Couldn't list {provider} models: {type(e).__name__}: {str(e)[:200]}")
+
+
+@router.post("/api/assist/settings")
+def assist_settings(body: dict, user: User = Admin):
+    """API keys are write-only: leave a key empty to keep it, or send clear_openrouter_key / clear_zai_key."""
+    from . import assist
+    try:
+        return assist.save_config(body, user.username)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/api/assist/review")
+def assist_review(body: dict | None = None, user: User = Admin):
+    from . import assist
+    cfg = assist.config()
+    if cfg["mode"] == "off" or not cfg["provider"] or not cfg["model"]:
+        raise HTTPException(400, "Choose a provider and model, and set the mode to Suggest or Auto-apply first")
+    if assist.state["running"]:
+        raise HTTPException(409, "A review is already running")
+    bots = [b for b in (body or {}).get("bots") or cfg["bots"] if b in assist.BOTS]
+    threading.Thread(target=assist.run_review, args=(f"requested by {user.username}", bots), daemon=True,
+                     name="ai-assist").start()
+    return {"ok": True, "bots": bots}
+
+
+@router.post("/api/assist/apply")
+def assist_apply(body: dict, user: User = Admin):
+    from . import assist
+    bot = body.get("bot")
+    if bot not in assist.BOTS:
+        raise HTTPException(400, "Unknown bot")
+    try:
+        return assist.apply_suggestions(bot, int(body.get("review_id") or 0), list(body.get("settings") or []),
+                                        user.username)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except hub.BotError as e:
+        raise HTTPException(e.status, e.detail)
+
+
 # ------------------------------------------------------------------ backups
 NAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{6}$")
 

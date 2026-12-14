@@ -189,6 +189,16 @@ Settings → **Prediction horizon**: 1 hour to 7 days, in whole candles; it's al
 
 Every training run is a model version: the newest winner is **champion** (live), the ones it replaced are **retired** (kept for rollback), and challengers that lost are **rejected** (scores only). The Learning tab can **Use** a retired model (rollback, when it matches your current timeframe and horizon), **Delete** one, or **Delete retired models** except the newest N; Settings → **Auto-delete old models** does that after every run. Model files are found by name inside `data/models`, so moving the data folder keeps every model working.
 
+## AI assist (optional)
+
+On the **System** page, an LLM can review each bot's track record and suggest small changes to its trading settings. The bots predict, learn and trade exactly the same with it off.
+
+- **Providers:** [OpenRouter](https://openrouter.ai) (any of its models, listed with prices) or [Z.ai](https://z.ai) (GLM models). A provider and its models only appear once its API key is set, either in the stack (`OPENROUTER_API_KEY`, `ZAI_API_KEY`) or on the System page, where keys are write-only. `ZAI_BASE_URL` switches Z.ai to its GLM Coding Plan endpoint (`https://api.z.ai/api/coding/paas/v4`).
+- **What it sees:** aggregate stats only: graded predictions, calibration, closed-trade results, whether trading is locked, current settings. Never keys, account numbers or balances.
+- **What it may change, within hard limits:** entry and exit confidence (0.55–0.90, 0.30–0.55), position size (2–15%), max open positions (1–5), stop and take profit (1–4 and 1.5–8 × ATR, take profit above the stop), daily loss limit (1–5%), min edge (0.3–1.5%) and horizon (4–72h). One review can only move a value a limited step. Anything else is discarded and listed as such. Entry confidence is left alone while auto-tune is on.
+- **Modes:** *Suggest* (default): you tick the changes to apply. *Auto-apply*: applies only changes that don't add risk, only on bots trading on paper, and never min edge or horizon (those retrain the model). *Off*.
+- **Schedule:** every 24 hours by default (6–168), or **Review now**. One request per bot per review.
+
 ## Alpaca is the source of truth
 
 No numbers about your money are invented. Everything comes from Alpaca through this bot's own API keys:
