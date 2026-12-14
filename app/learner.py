@@ -27,6 +27,7 @@ from . import config
 from .db import ModelVersion, Prediction, Trade, get_settings, log, now, session, set_setting
 from . import teachers
 from .advisors import ALL_FEATURES, attach as attach_advisors
+from .context import CONTEXT_FEATURES
 from . import mtf
 from .models import model_X
 from .features import (FEATURES, add_realistic_labels, build_features, label_signature, round_trip_cost,
@@ -187,11 +188,12 @@ class Brain:
         out = {"holdout_rows": int(len(hold)),
                "rows_with_cptb": int((both["has_cptb"] > 0).sum()),
                "rows_with_pcbp": int((both["has_pcbp"] > 0).sum()),
+               "rows_with_ctx": int((both["has_ctx"] > 0).sum()),
                "pcbp_rows_from_model": int((both.get("source_pcbp", pd.Series(dtype=str)) == "pcbp_model").sum()),
                "cptb_rows_from_model": int((both.get("source_cptb", pd.Series(dtype=str)) == "cptb_model").sum())}
         try:
-            cov = ((hold["has_cptb"] > 0) | (hold["has_pcbp"] > 0)).to_numpy()
-            train_cov = int(((fit_part["has_cptb"] > 0) | (fit_part["has_pcbp"] > 0)).sum())
+            cov = ((hold["has_cptb"] > 0) | (hold["has_pcbp"] > 0) | (hold["has_ctx"] > 0)).to_numpy()
+            train_cov = int(((fit_part["has_cptb"] > 0) | (fit_part["has_pcbp"] > 0) | (fit_part["has_ctx"] > 0)).sum())
             out["holdout_rows_with_advisors"] = int(cov.sum())
             if hold["y"].nunique() < 2 or train_cov < 100 or cov.sum() < 50:
                 out["note"] = "not enough advisor history yet to measure; it grows every hour the bots run"
@@ -207,6 +209,14 @@ class Brain:
                 out["covered_auc_without"] = round(float(roc_auc_score(y[cov], pa[cov])), 4)
                 out["covered_auc_with"] = round(float(roc_auc_score(y[cov], pb[cov])), 4)
                 out["helps"] = bool(out["covered_auc_with"] > out["covered_auc_without"] + 0.002)
+            # the market context on its own: the same comparison on the rows that had a reading
+            cc = (hold["has_ctx"] > 0).to_numpy()
+            if cc.sum() >= 50 and int((fit_part["has_ctx"] > 0).sum()) >= 100 and len(np.unique(y[cc])) > 1:
+                ctx = GBM().fit(fit_part[FEATURES + CONTEXT_FEATURES], fit_part["y"], sample_weight=w)
+                pc = ctx.predict_proba(hold)[:, 1]
+                out["context_auc_without"] = round(float(roc_auc_score(y[cc], pa[cc])), 4)
+                out["context_auc_with"] = round(float(roc_auc_score(y[cc], pc[cc])), 4)
+                out["context_helps"] = bool(out["context_auc_with"] > out["context_auc_without"] + 0.002)
         except Exception as e:  # measuring must never break training
             out["error"] = f"{type(e).__name__}: {e}"
         return out
@@ -281,7 +291,8 @@ class Brain:
             # The advisors' history only covers the months the other bots have been running. If the usual split
             # put all of it in the exam, the model could never learn from it, so split inside that period:
             # its first half is learned from, the next 20% validates, the newest 30% is the unseen exam.
-            adv_ts = np.sort(labeled.loc[(labeled["has_cptb"] > 0) | (labeled["has_pcbp"] > 0), "ts"].unique())
+            adv_ts = np.sort(labeled.loc[(labeled["has_cptb"] > 0) | (labeled["has_pcbp"] > 0)
+                                         | (labeled["has_ctx"] > 0), "ts"].unique())
             adv_vcut = None
             if len(adv_ts) >= 200:
                 cut = max(cut, adv_ts[int(len(adv_ts) * 0.7)])

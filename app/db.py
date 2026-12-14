@@ -116,6 +116,22 @@ class AdvisorSignal(Base):
     __table_args__ = (UniqueConstraint("symbol", "ts", name="uq_advisor_signal"),)
 
 
+class ContextSignal(Base):
+    """Live market context per coin from the AI assist's web search, stamped with the time it was recorded.
+    Training only ever uses a signal at decisions made after it was recorded."""
+    __tablename__ = "context_signals"
+    id = Column(Integer, primary_key=True)
+    symbol = Column(String(20), index=True, nullable=False)
+    ts = Column(Integer, index=True, nullable=False)   # when it was recorded
+    sentiment = Column(Float)                          # -1 (bearish news) .. +1 (bullish news); 0 = nothing notable
+    event_risk = Column(Float)                         # 0..1: chance of an unusual shock in the next day
+    n_sources = Column(Integer, default=0)             # cited sources the search really returned
+    summary = Column(String(400))
+    events = Column(JSON)                              # [{title, url, date}] verified against the search results
+    provider = Column(String(20))
+    model = Column(String(120))
+
+
 class Prediction(Base):
     __tablename__ = "predictions"
     id = Column(Integer, primary_key=True)

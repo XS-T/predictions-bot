@@ -357,7 +357,7 @@ async function refreshAdvisors() {
   advChart.data.datasets[0].data = hist.map(h => ({x: h.version, y: h.covered_auc_with}));
   advChart.data.datasets[1].data = hist.map(h => ({x: h.version, y: h.covered_auc_without}));
   advChart.update();
-  $('advVerdict').innerHTML = hist.length ? `Rows learned from: ${(v.rows_with_cptb || 0).toLocaleString()} with a CPTB opinion, ${(v.rows_with_pcbp || 0).toLocaleString()} with PCBP's. Each opinion is a prediction the bot really made at the time, read from its database.`
+  $('advVerdict').innerHTML = hist.length ? `Rows learned from: ${(v.rows_with_cptb || 0).toLocaleString()} with a CPTB opinion, ${(v.rows_with_pcbp || 0).toLocaleString()} with PCBP's, ${(v.rows_with_ctx || 0).toLocaleString()} with live market context${v.context_auc_with != null ? ` (context alone: AUC ${v.context_auc_without} without, ${v.context_auc_with} with)` : ''}. Each opinion is a prediction the bot really made at the time, read from its database.`
     : esc(v.note || 'Appears after the first training run with advisor data.');
   const sym = (s) => esc(s);
   const says = (L, c, b) => L[`${b}_p`] == null ? `<span class="muted">${!c[`${b}_follows`] ? `not followed by ${b.toUpperCase()}` : c.latest ? 'no recent call' : 'from the next candle'}</span>`

@@ -265,9 +265,22 @@ def alert_test(user: User = Admin):
 # ------------------------------------------------------------------ AI assist (optional)
 @router.get("/api/assist")
 def assist_get(user: User = Admin):
-    from . import assist
+    from . import assist, context
     return {**assist.public_config(), "reviews": get_setting("assist_reviews", {}) or {},
-            "history": (get_setting("assist_history", []) or [])[:20]}
+            "history": (get_setting("assist_history", []) or [])[:20], "context_now": context.latest(),
+            "context_in_model": context.used_by_model()}
+
+
+@router.post("/api/assist/context")
+def assist_context(user: User = Admin):
+    from . import assist, context
+    cfg = assist.config()
+    if not cfg.get("context") or cfg["mode"] == "off" or not cfg["provider"] or not cfg["model"]:
+        raise HTTPException(400, "Turn on market context and choose a provider and model first")
+    if context.state["running"]:
+        raise HTTPException(409, "Already running")
+    threading.Thread(target=context.run, args=(f"requested by {user.username}",), daemon=True, name="ai-context").start()
+    return {"ok": True}
 
 
 @router.get("/api/assist/models")

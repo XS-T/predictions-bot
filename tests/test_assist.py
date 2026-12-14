@@ -84,7 +84,7 @@ def test_clamp_keeps_only_safe_bounded_changes():
 def _fake_review(monkeypatch, mode, suggestions):
     monkeypatch.setattr(assist, "_summary", lambda bot: {"mode": mode, "settings": {**CUR, "auto_threshold": False}})
     monkeypatch.setattr(assist, "_chat", lambda *a, **k: (json.dumps(
-        {"assessment": "Overconfident lately.", "regime": "choppy", "suggestions": suggestions}), {"prompt_tokens": 900}))
+        {"assessment": "Overconfident lately.", "regime": "choppy", "suggestions": suggestions}), {"prompt_tokens": 900}, []))
     applied = []
     monkeypatch.setattr(assist, "apply", lambda bot, changes, user: applied.append((bot, changes)) or {})
     return applied
@@ -110,7 +110,7 @@ def test_auto_apply_only_lowers_risk_only_on_paper_and_never_retrains(monkeypatc
 
 def test_bad_model_output_is_an_error_not_a_change(monkeypatch):
     monkeypatch.setattr(assist, "_summary", lambda bot: {"mode": "paper", "settings": CUR})
-    monkeypatch.setattr(assist, "_chat", lambda *a, **k: ("I think you should go all in!", {}))
+    monkeypatch.setattr(assist, "_chat", lambda *a, **k: ("I think you should go all in!", {}, []))
     with pytest.raises(ValueError, match="JSON"):
         assist.review_bot("hub", {"provider": "zai", "model": "glm-5.3", "mode": "auto"}, "t")
     assert assist._parse('```json\n{"assessment": "ok", "suggestions": []}\n```')["assessment"] == "ok"
@@ -161,12 +161,12 @@ def test_what_is_sent_to_the_model(monkeypatch):
     text = json.dumps(summary, default=str)
     assert "equity" not in text and "key" not in text.lower().replace("keys", ""), "no balances or keys"
     assert set(summary["settings"]) >= set(assist.LIMITS)
-    rev = assist.review_bot("hub", {"provider": "zai", "model": "glm-5.3", "mode": "suggest"}, "t")
+    rev = assist.review_bot("hub", {"provider": "zai", "model": "glm-5.3", "mode": "suggest", "web": False}, "t")
     url, headers, body = sent[-1]
     assert url.endswith("/chat/completions") and "api.z.ai" in url and headers["Authorization"].startswith("Bearer zai-")
     assert body["model"] == "glm-5.3" and body["response_format"] == {"type": "json_object"} and body["thinking"]["type"] == "enabled"
     assert rev["assessment"] == "fine"
-    assist.review_bot("hub", {"provider": "openrouter", "model": "openai/gpt-5.1", "mode": "suggest"}, "t")
+    assist.review_bot("hub", {"provider": "openrouter", "model": "openai/gpt-5.1", "mode": "suggest", "web": False}, "t")
     url, headers, body = sent[-1]
     assert url == "https://openrouter.ai/api/v1/chat/completions" and "thinking" not in body
     user_msg = json.loads(body["messages"][1]["content"])
