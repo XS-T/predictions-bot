@@ -44,7 +44,12 @@ LIMITS: dict[str, dict[str, Any]] = {
     "horizon_hours": {"choices": [4, 8, 12, 24, 48, 72], "learning": True, "int": True},
 }
 
-DEFAULTS = {"provider": "", "model": "", "mode": "suggest", "interval_hours": 24, "bots": list(BOTS)}
+DEFAULTS = {"provider": "", "model": "", "mode": "suggest", "interval_hours": 24, "bots": list(BOTS),
+            "web": True,          # reviews may search the web for current market conditions
+            "context": False,     # record live market context per coin for the master model to learn from
+            "context_hours": 4}
+WEB_SEARCH_RESULTS = 8
+NO_WEB_MODELS = ("glm-5.3-flash", "glm-5.3-flashx")  # Z.ai's vision/flash models can't use its web search tool
 _models_cache: dict[str, tuple[float, list]] = {}
 _lock = threading.Lock()
 state = {"running": False, "last_error": None, "last_run": None}
@@ -118,6 +123,19 @@ def save_config(body: dict, username: str) -> dict:
         cfg["interval_hours"] = iv
     if "bots" in body:
         cfg["bots"] = [b for b in body["bots"] if b in BOTS]
+    for flag in ("web", "context"):
+        if flag in body:
+            cfg[flag] = bool(body[flag])
+    if "context_hours" in body:
+        try:
+            ch = int(body["context_hours"])
+        except (TypeError, ValueError):
+            raise ValueError("Market context every (hours) must be a number")
+        if not 1 <= ch <= 24:
+            raise ValueError("Market context every 1-24 hours")
+        cfg["context_hours"] = ch
+    if (cfg["web"] or cfg["context"]) and cfg["provider"] == "zai" and cfg["model"] in NO_WEB_MODELS:
+        raise ValueError(f"{cfg['model']} can't search the web; pick glm-5.3 or another text model, or turn web search off")
     if cfg["provider"] and not _key(cfg["provider"]):
         cfg["provider"] = ""   # its key was removed
     set_setting("assist_config", cfg)
@@ -176,22 +194,60 @@ Answer with JSON only:
 the stats suggest, or unknown", "suggestions": [{"setting": "name", "value": number, "reason": "one sentence"}]}"""
 
 
-def _chat(provider: str, model: str, messages: list[dict], json_mode: bool) -> tuple[str, dict]:
+def _sources(provider: str, data: dict) -> list[dict]:
+    """The pages the provider's web search really returned (used to verify what the model cites)."""
+    out = []
+    if provider == "openrouter":
+        msg = ((data.get("choices") or [{}])[0].get("message") or {})
+        for a in msg.get("annotations") or []:
+            c = a.get("url_citation") or (a if a.get("type") == "url_citation" else None)
+            if isinstance(c, dict) and c.get("url"):
+                out.append({"url": c["url"], "title": c.get("title") or "", "date": ""})
+    else:
+        for r in data.get("web_search") or []:
+            if isinstance(r, dict) and r.get("link"):
+                out.append({"url": r["link"], "title": r.get("title") or "", "date": r.get("publish_date") or ""})
+    seen, uniq = set(), []
+    for x in out:
+        if x["url"] not in seen:
+            seen.add(x["url"])
+            uniq.append(x)
+    return uniq
+
+
+def _chat(provider: str, model: str, messages: list[dict], json_mode: bool, web: bool = False) -> tuple[str, dict, list]:
+    """One chat completion. With web=True the provider searches the web first; returns (text, usage, sources)."""
     key = _key(provider)
     if not key:
         raise RuntimeError(f"No {provider} API key")
     body: dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": 1500}
-    if json_mode:
+    if json_mode and not web:   # JSON mode and search tools don't mix on every model; the prompt asks for JSON
         body["response_format"] = {"type": "json_object"}
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     if provider == "openrouter":
         url = f"{OPENROUTER_URL}/chat/completions"
         headers["X-Title"] = "Predictions Bot"
+        if web:
+            body["tools"] = [{"type": "openrouter:web_search", "parameters": {"max_results": WEB_SEARCH_RESULTS}}]
     else:
         url = f"{ZAI_URL}/chat/completions"
         body["thinking"] = {"type": "enabled"} if model.startswith("glm-5") else {"type": "disabled"}
         body["max_tokens"] = 4000  # room for its reasoning before the answer
-    r = httpx.post(url, headers=headers, json=body, timeout=httpx.Timeout(120, connect=10))
+        if web:
+            if model in NO_WEB_MODELS:
+                raise RuntimeError(f"{model} can't search the web; pick glm-5.3 or another text model")
+            body["tools"] = [{"type": "web_search", "web_search": {
+                "enable": True, "search_engine": "search_pro_jina", "search_result": True,
+                "search_recency_filter": "oneDay", "count": WEB_SEARCH_RESULTS, "content_size": "medium"}}]
+
+    def post(b):
+        return httpx.post(url, headers=headers, json=b, timeout=httpx.Timeout(180, connect=10))
+    r = post(body)
+    if r.status_code == 400 and provider == "openrouter" and web:
+        # older routes take web search as a plugin rather than a tool
+        body.pop("tools", None)
+        body["plugins"] = [{"id": "web", "max_results": WEB_SEARCH_RESULTS}]
+        r = post(body)
     if r.status_code >= 400:
         try:
             msg = r.json().get("error", {}).get("message") or r.text
@@ -200,7 +256,14 @@ def _chat(provider: str, model: str, messages: list[dict], json_mode: bool) -> t
         raise RuntimeError(f"{provider} answered {r.status_code}: {str(msg)[:300]}")
     data = r.json()
     content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-    return content, data.get("usage") or {}
+    return content, data.get("usage") or {}, _sources(provider, data) if web else []
+
+
+WEB_NOTE = """
+
+You can search the web. Use it to check current market conditions (major news, macro events, sharp moves) that \
+bear on these settings, and mention what you found in the assessment. The bot's own track record still decides; \
+news alone is not a reason for more risk."""
 
 
 def _parse(text: str) -> dict:
@@ -331,8 +394,10 @@ def review_bot(bot: str, cfg: dict, reason: str) -> dict:
     user_msg = json.dumps({"bot": summary, "allowed": allowed}, default=str)
     json_mode = cfg["provider"] == "openrouter" or not cfg["model"].startswith("glm-4")
     t0 = time.time()
-    text, usage = _chat(cfg["provider"], cfg["model"], [{"role": "system", "content": SYSTEM_PROMPT},
-                                                        {"role": "user", "content": user_msg}], json_mode)
+    web = bool(cfg.get("web"))
+    text, usage, sources = _chat(cfg["provider"], cfg["model"],
+                                 [{"role": "system", "content": SYSTEM_PROMPT + (WEB_NOTE if web else "")},
+                                  {"role": "user", "content": user_msg}], json_mode, web=web)
     out = _parse(text)
     kept, rejected = clamp(out.get("suggestions"), {k: summary["settings"].get(k) for k in LIMITS},
                            {"auto_threshold": summary["settings"].get("auto_threshold")})
@@ -340,7 +405,8 @@ def review_bot(bot: str, cfg: dict, reason: str) -> dict:
            "provider": cfg["provider"], "model": cfg["model"], "seconds": round(time.time() - t0, 1),
            "assessment": str(out.get("assessment") or "")[:1200], "regime": str(out.get("regime") or "")[:120],
            "suggestions": kept, "rejected": rejected, "applied": [], "mode": summary["mode"],
-           "tokens": {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens") if k in usage}}
+           "tokens": {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens") if k in usage},
+           "sources": sources[:8]}
     if cfg["mode"] == "auto" and summary["mode"] == "paper":
         auto = {s["setting"]: s["value"] for s in kept if not s["risk_up"] and not s["learning"]}
         if auto:

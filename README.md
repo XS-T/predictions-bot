@@ -198,6 +198,17 @@ On the **System** page, an LLM can review each bot's track record and suggest sm
 - **What it may change, within hard limits:** entry and exit confidence (0.55–0.90, 0.30–0.55), position size (2–15%), max open positions (1–5), stop and take profit (1–4 and 1.5–8 × ATR, take profit above the stop), daily loss limit (1–5%), min edge (0.3–1.5%) and horizon (4–72h). One review can only move a value a limited step. Anything else is discarded and listed as such. Entry confidence is left alone while auto-tune is on.
 - **Modes:** *Suggest* (default): you tick the changes to apply. *Auto-apply*: applies only changes that don't add risk, only on bots trading on paper, and never min edge or horizon (those retrain the model). *Off*.
 - **Schedule:** every 24 hours by default (6–168), or **Review now**. One request per bot per review.
+- **Live information:** with **Reviews search the web** on, the model checks current conditions (news, macro events, sharp moves) before suggesting. The pages it looked at are listed under each review.
+
+### Market context for learning
+
+With **Market context for learning** on, the assist searches the web every few hours (default 4) and records, for each of the Predictions Bot's coins, a news direction (−1 to +1) and the chance of an unusual price shock in the next day (hacks, delistings, ETF decisions, token unlocks, CPI/FOMC), with the sources it used. The master model learns from these as five extra inputs, alongside the teachers' opinions.
+
+- **No made-up news:** a coin's reading only counts if it cites pages the web search really returned. Otherwise it's stored as neutral and marked unverified on the System page.
+- **No hindsight:** each reading is stamped with the time it was recorded, and a decision only sees readings recorded before it. Readings older than twice the interval plus an hour count as missing. History starts when you switch it on.
+- **It has to earn its place:** the inputs are part of the master's "Does it help?" exam with the teachers (Teachers tab, Advisors on auto), plus a separate comparison for the context alone. While they don't help on unseen data, the model trains without them.
+- **Cost:** one search-backed request per interval for all coins (about 6 a day at the default). On OpenRouter, web search is billed per request on top of tokens.
+
 
 ## Alpaca is the source of truth
 

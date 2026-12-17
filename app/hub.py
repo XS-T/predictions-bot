@@ -519,9 +519,11 @@ class Monitor:
 
     def check_assist(self):
         """The optional AI review, when it's switched on and due (runs in the background)."""
-        from . import assist
+        from . import assist, context
         if assist.due():
             threading.Thread(target=assist.run_review, args=("scheduled",), daemon=True, name="ai-assist").start()
+        if context.due():
+            threading.Thread(target=context.run, args=("scheduled",), daemon=True, name="ai-context").start()
 
     def check_backup(self):
         hour = int(get_setting("backup_hour", 3))

@@ -322,6 +322,7 @@ async function refreshAssist() {
     $('asModel').value = a.model || '';
     $('asMode').value = a.mode;
     $('asInterval').value = a.interval_hours;
+    $('asWeb').checked = a.web; $('asCtx').checked = a.context; $('asCtxHours').value = a.context_hours;
     $('asBots').innerHTML = ['hub', 'cptb', 'pcbp'].map(k => `<label class="small chk"><input type="checkbox" value="${k}"${a.bots.includes(k) ? ' checked' : ''}> ${esc(BOTS[k] || k)}</label>`).join(' ');
   }
   const src = (p) => a.keys[p] ? `saved (${a.keys[p]}) · leave empty to keep` : 'not set';
@@ -331,6 +332,16 @@ async function refreshAssist() {
   $('asReview').disabled = a.state.running || a.mode === 'off' || !a.provider || !a.model;
   $('asNote').textContent = a.state.running ? 'Reviewing…' : a.state.last_error ? `Last review problem: ${a.state.last_error}` :
     a.state.last_run ? `Last review ${ago(a.state.last_run)}` : '';
+  const cx = a.context_now, cs = cx.state, im = a.context_in_model || {};
+  $('asCtxRun').disabled = cs.running || !a.context || a.mode === 'off' || !a.provider || !a.model;
+  $('asCtxNote').innerHTML = (cs.running ? 'Searching…' : cs.last_error ? `<span class="neg">Last update failed: ${esc(cs.last_error)}</span>` :
+    cx.recorded_at ? `Updated ${ago(cx.recorded_at)} · ${cx.readings_total.toLocaleString()} readings so far` + (cs.last_market ? ` · ${esc(cs.last_market)}` : '')
+    : (a.context ? 'No readings yet: the first runs within a few minutes.' : 'Off.'))
+    + (im.rows_with_context != null ? ` · current model trained on ${(+im.rows_with_context).toLocaleString()} rows with context` : '');
+  const tone = (v, inv) => v == null ? '—' : `<span class="${(inv ? -v : v) > 0.15 ? 'pos' : (inv ? -v : v) < -0.15 ? 'neg' : ''}">${(+v).toFixed(2)}</span>`;
+  $('asCtxTbl').innerHTML = cx.coins.length ? '<tr><th>Coin</th><th>News</th><th>Shock risk</th><th>Summary</th><th>Sources</th></tr>' + cx.coins.map(c =>
+    `<tr><td>${esc(c.symbol)}</td><td class="num">${tone(c.sentiment)}</td><td class="num">${tone(c.event_risk, true)}</td><td class="small wrap">${esc(c.summary || '')}</td>
+     <td class="small wrap">${c.events.map(e => `<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc((e.title || e.url).slice(0, 60))}</a>`).join('<br>') || '<span class="muted">none</span>'}</td></tr>`).join('') : '';
   const revs = Object.entries(a.reviews);
   $('asReviews').innerHTML = !revs.length ? '<p class="muted small">No reviews yet.</p>' : revs.map(([bot, r]) => {
     const rows = r.suggestions.map(x => `<tr><td><label><input type="checkbox" class="asPick" data-bot="${bot}" value="${esc(x.setting)}"${r.applied.includes(x.setting) ? ' disabled checked' : ''}> ${esc(x.setting)}</label></td>
@@ -339,6 +350,7 @@ async function refreshAssist() {
       <p class="small">${esc(r.assessment)}</p>${r.regime ? `<p class="muted small">Market: ${esc(r.regime)}</p>` : ''}
       ${rows ? `<div class="tbl"><table><tr><th>Setting</th><th>Change</th><th>Why</th></tr>${rows}</table></div>
         <div class="row" style="margin-top:8px"><button class="btn asApply" data-bot="${bot}" data-id="${r.id}">Apply selected</button></div>` : '<p class="muted small">No changes suggested.</p>'}
+      ${(r.sources || []).length ? `<p class="muted small">Looked at: ${r.sources.slice(0, 5).map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc((x.title || x.url).slice(0, 50))}</a>`).join(' · ')}</p>` : ''}
       ${r.rejected.length ? `<p class="muted small">Discarded (outside the limits): ${r.rejected.map(x => esc(`${x.setting}: ${x.why}`)).join('; ')}</p>` : ''}
       ${r.apply_error ? `<p class="neg small">Auto-apply failed: ${esc(r.apply_error)}</p>` : ''}</div>`;
   }).join('');
@@ -348,13 +360,16 @@ async function refreshAssist() {
     act(async () => { await api('/api/assist/apply', {bot: b.dataset.bot, review_id: Number(b.dataset.id), settings: picks}, {raw: true}); refreshAssist(); }, 'Applied');
   });
 }
-['asModel', 'asMode', 'asInterval'].forEach(id => $(id).addEventListener('input', () => asTouched = true));
+['asModel', 'asMode', 'asInterval', 'asCtxHours'].forEach(id => $(id).addEventListener('input', () => asTouched = true));
 $('asBots').addEventListener('change', () => asTouched = true);
+['asWeb', 'asCtx'].forEach(id => $(id).addEventListener('change', () => asTouched = true));
+$('asCtxRun').onclick = () => act(async () => { await api('/api/assist/context', {}, {raw: true}); refreshAssist(); }, 'Searching for market context (takes a minute)');
 $('asProvider').onchange = async () => { asTouched = true; $('asModel').value = ''; fillModels(await loadAssistModels($('asProvider').value)); };
 $('asModel').addEventListener('change', () => fillModels(asModels[$('asProvider').value] || []));
 $('asSave').onclick = () => act(async () => {
   const body = {provider: $('asProvider').value, model: $('asModel').value.trim(), mode: $('asMode').value,
-    interval_hours: Number($('asInterval').value), bots: [...$('asBots').querySelectorAll('input:checked')].map(x => x.value)};
+    interval_hours: Number($('asInterval').value), bots: [...$('asBots').querySelectorAll('input:checked')].map(x => x.value),
+    web: $('asWeb').checked, context: $('asCtx').checked, context_hours: Number($('asCtxHours').value)};
   if ($('asOrKey').value) body.openrouter_key = $('asOrKey').value;
   if ($('asZaiKey').value) body.zai_key = $('asZaiKey').value;
   if ($('asOrClear').checked) body.clear_openrouter_key = true;
@@ -365,7 +380,8 @@ $('asSave').onclick = () => act(async () => {
       clear_openrouter_key: body.clear_openrouter_key, clear_zai_key: body.clear_zai_key}, {raw: true});
     asModels = {};
   }
-  await api('/api/assist/settings', {provider: body.provider, model: body.model, mode: body.mode, interval_hours: body.interval_hours, bots: body.bots}, {raw: true});
+  await api('/api/assist/settings', {provider: body.provider, model: body.model, mode: body.mode, interval_hours: body.interval_hours, bots: body.bots,
+    web: body.web, context: body.context, context_hours: body.context_hours}, {raw: true});
   ['asOrKey', 'asZaiKey'].forEach(id => $(id).value = '');
   ['asOrClear', 'asZaiClear'].forEach(id => $(id).checked = false);
   asTouched = false; refreshAssist();

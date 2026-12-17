@@ -339,10 +339,16 @@
           <span class="muted small">Auto-apply: paper-trading bots only, never more risk, never min edge or horizon.</span></div>
         <div class="field"><label for="asInterval">Review every (hours)</label><input id="asInterval" type="number" min="6" max="168"></div>
         <div class="field"><label>Bots</label><span class="row" id="asBots"></span></div>
+        <div class="field"><label>Live information</label><label class="small chk"><input type="checkbox" id="asWeb"> Reviews search the web for current conditions</label></div>
+        <div class="field"><label for="asCtxHours">Market context for learning</label><label class="small chk"><input type="checkbox" id="asCtx"> Record news and event risk per coin every</label>
+          <input id="asCtxHours" type="number" min="1" max="24" style="width:70px;display:inline-block"> <span class="muted small">hours</span></div>
         <div class="field"><label for="asOrKey">OpenRouter API key</label><input id="asOrKey" type="password" autocomplete="off"><label class="muted small chk"><input type="checkbox" id="asOrClear"> remove saved key</label></div>
         <div class="field"><label for="asZaiKey">Z.ai API key</label><input id="asZaiKey" type="password" autocomplete="off"><label class="muted small chk"><input type="checkbox" id="asZaiClear"> remove saved key</label></div>
       </div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="asSave">Save</button><span class="muted small" id="asNote"></span></div>
+      <div class="card" style="margin-top:12px"><div class="row between"><h3>Market context</h3><button class="btn" id="asCtxRun">Update now</button></div>
+        <p class="muted small" style="margin:0 0 8px">What the web search found per coin: news direction (−1 to +1) and the chance of an unusual shock in the next day. Only readings backed by real search results count; the rest are stored as neutral. The Predictions Bot learns from them like the teachers' opinions, recorded before each decision (no hindsight), and with Advisors on auto uses them only while they help on unseen data (Teachers tab).</p>
+        <p class="small" id="asCtxNote"></p><div class="tbl"><table id="asCtxTbl"></table></div></div>
       <div id="asReviews" style="margin-top:12px"></div>
     </div>
   </section>

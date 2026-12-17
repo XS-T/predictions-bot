@@ -38,6 +38,9 @@ def teacher_dir(bot: str) -> Path:
     return Path(config.CPTB_DATA_DIR if bot == "cptb" else config.PCBP_DATA_DIR)
 
 
+from . import context  # noqa: E402
+from .context import CONTEXT_FEATURES  # noqa: E402
+
 ADVISOR_FEATURES = [
     "cptb_p",        # CPTB's latest probability that a trade wins (its raw model output)
     "cptb_age_h",    # how old that prediction is, in hours
@@ -48,7 +51,7 @@ ADVISOR_FEATURES = [
     "pcbp_acc",
     "has_pcbp",
     "agree",         # +1 both lean the same way, -1 they disagree, 0 unknown
-]
+] + CONTEXT_FEATURES  # live market context from the AI assist's web search (app/context.py), when switched on
 ALL_FEATURES = FEATURES + ADVISOR_FEATURES
 RECORD_VERSION = 2   # 1 = PCBP was the 1-minute program (pcbp_last, pcbp_mean60, ...): its recorded values don't apply
 
@@ -271,6 +274,9 @@ def attach(f: pd.DataFrame, sym: str, tfs: int, st: dict, live: bool = False) ->
                             f.at[i, k] = np.nan if vals[k] is None else vals[k]
                     if srcs.get(bot):
                         f.at[i, f"source_{bot}"] = srcs[bot]
+    c = context.features(sym, T)   # readings recorded before each decision only
+    for col in CONTEXT_FEATURES:
+        f[col] = c[col].to_numpy()
     sc = np.sign(f["cptb_p"].to_numpy(float) - 0.5)
     sp = np.sign(f["pcbp_p"].to_numpy(float) - 0.5)
     f["agree"] = np.nan_to_num(sc * sp, nan=0.0)
