@@ -4,7 +4,7 @@ LABEL org.opencontainers.image.title="predictions-bot" \
       org.opencontainers.image.description="Crypto trading bot for Alpaca that learns from its own data and from the CPTB and PCBP bots"
 
 ARG APP_VERSION=dev
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MALLOC_ARENA_MAX=2 \
     HOST=0.0.0.0 PORT=8000 DATA_DIR=/data BACKUP_DIR=/backups APP_VERSION=${APP_VERSION}
 
 WORKDIR /app
