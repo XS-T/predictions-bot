@@ -19,7 +19,13 @@ async function api(path, body, {raw = false} = {}) {
   const ws = !raw && !GLOBAL_API.some(g => path.startsWith(g)), gen = GEN;
   if (ws && WS !== 'hub') path = '/api/bot/' + WS + '/' + path.slice(5);
   const opt = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Requested-With': 'dashboard'}, body: JSON.stringify(body)};
-  const r = await fetch(BASE + path, opt);
+  let r = await fetch(BASE + path, opt).catch(() => null);
+  // a proxy hiccup (Cloudflare/Traefik 502-504, or the connection dropping) on a read: try once more before showing it
+  if (body === undefined && (!r || ([502, 503, 504].includes(r.status) && !(r.headers.get('content-type') || '').includes('json')))) {
+    await new Promise(res => setTimeout(res, 1500));
+    r = await fetch(BASE + path, opt).catch(() => null);
+  }
+  if (!r) { const e = new Error('No connection to the server (network or proxy)'); e.status = 0; throw e; }
   if (r.status === 401) { location.href = BASE + '/login'; throw new Error('logged out'); }
   const txt = await r.text().catch(() => '');
   let j = {}; try { j = txt ? JSON.parse(txt) : {}; } catch { j = {}; }
