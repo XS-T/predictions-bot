@@ -289,10 +289,88 @@ async function refreshSystem() {
   $('sysMig').innerHTML = mig.length ? '<tr><th>Bot</th><th>Result</th><th>When</th></tr>' + mig.map(([k, r]) =>
     `<tr><td>${esc(BOTS[k] || k)}</td><td class="wrap small">${esc(r.result || '')}${r.databases ? ' · ' + esc(JSON.stringify(r.databases)) : ''}</td><td>${dt(r.at || r.finished_at)}</td></tr>`).join('')
     : '<tr><td class="muted">No migration records (the stack was set up fresh, or the migrate step hasn\'t run)</td></tr>';
+  refreshAssist().catch(e => { $('asNote').textContent = e.message; });
 }
 ['bkHour', 'bkKeep'].forEach(id => $(id).addEventListener('input', () => bkTouched = true));
 $('bkSave').onclick = () => act(async () => { await api('/api/backups/settings', {hour: Number($('bkHour').value), keep_days: Number($('bkKeep').value)}, {raw: true}); bkTouched = false; }, 'Backup schedule saved');
 $('bkRun').onclick = () => act(() => api('/api/backups/run', {}, {raw: true}), 'Backup started');
+
+// ---------- AI assist ----------
+const PROV = {openrouter: 'OpenRouter', zai: 'Z.ai'};
+let asCfg = null, asModels = {}, asTouched = false;
+async function loadAssistModels(p, fresh) {
+  if (!p) return [];
+  if (!asModels[p] || fresh) {
+    try { asModels[p] = (await api(`/api/assist/models?provider=${p}${fresh ? '&fresh=true' : ''}`, undefined, {raw: true})).models; }
+    catch (e) { $('asModelInfo').textContent = e.message; asModels[p] = []; }
+  }
+  return asModels[p];
+}
+function fillModels(list) {
+  $('asModelList').innerHTML = list.map(m => `<option value="${esc(m.id)}">${esc(m.name)}${m.price_in != null ? ` · $${(+m.price_in).toFixed(2)}/$${(+m.price_out).toFixed(2)} per M tokens` : ''}${m.json ? '' : ' · no JSON mode'}</option>`).join('');
+  const m = list.find(x => x.id === $('asModel').value);
+  $('asModelInfo').textContent = !list.length ? 'Add this provider\'s API key to list its models' :
+    m ? [m.context ? `${(m.context / 1000).toFixed(0)}k context` : '', m.price_in != null ? `$${(+m.price_in).toFixed(2)} in / $${(+m.price_out).toFixed(2)} out per million tokens` : '', m.json ? 'JSON output' : 'no JSON mode (still parsed)'].filter(Boolean).join(' · ')
+      : `${list.length} models`;
+}
+async function refreshAssist() {
+  const a = asCfg = await api('/api/assist', undefined, {raw: true});
+  const avail = a.available;
+  if (!asTouched) {
+    $('asProvider').innerHTML = '<option value="">' + (avail.length ? 'choose…' : 'add an API key below first') + '</option>' +
+      avail.map(p => `<option value="${p}"${p === a.provider ? ' selected' : ''}>${PROV[p]}</option>`).join('');
+    $('asModel').value = a.model || '';
+    $('asMode').value = a.mode;
+    $('asInterval').value = a.interval_hours;
+    $('asBots').innerHTML = ['hub', 'cptb', 'pcbp'].map(k => `<label class="small chk"><input type="checkbox" value="${k}"${a.bots.includes(k) ? ' checked' : ''}> ${esc(BOTS[k] || k)}</label>`).join(' ');
+  }
+  const src = (p) => a.keys[p] ? `saved (${a.keys[p]}) · leave empty to keep` : 'not set';
+  $('asOrKey').placeholder = src('openrouter');
+  $('asZaiKey').placeholder = src('zai');
+  fillModels(await loadAssistModels($('asProvider').value));
+  $('asReview').disabled = a.state.running || a.mode === 'off' || !a.provider || !a.model;
+  $('asNote').textContent = a.state.running ? 'Reviewing…' : a.state.last_error ? `Last review problem: ${a.state.last_error}` :
+    a.state.last_run ? `Last review ${ago(a.state.last_run)}` : '';
+  const revs = Object.entries(a.reviews);
+  $('asReviews').innerHTML = !revs.length ? '<p class="muted small">No reviews yet.</p>' : revs.map(([bot, r]) => {
+    const rows = r.suggestions.map(x => `<tr><td><label><input type="checkbox" class="asPick" data-bot="${bot}" value="${esc(x.setting)}"${r.applied.includes(x.setting) ? ' disabled checked' : ''}> ${esc(x.setting)}</label></td>
+      <td class="num">${esc(x.current)} → <b>${esc(x.value)}</b></td><td class="small wrap">${esc(x.reason)}${x.risk_up ? ' <span class="pill loss">more risk</span>' : ''}${x.learning ? ' <span class="pill">retrains</span>' : ''}${r.applied.includes(x.setting) ? ' <span class="pill win">applied</span>' : ''}</td></tr>`).join('');
+    return `<div class="card" style="margin-top:10px"><div class="row between"><h3>${esc(BOTS[bot] || bot)}</h3><span class="muted small">${dt(r.at)} · ${esc(PROV[r.provider] || r.provider)} ${esc(r.model)} · ${r.seconds}s</span></div>
+      <p class="small">${esc(r.assessment)}</p>${r.regime ? `<p class="muted small">Market: ${esc(r.regime)}</p>` : ''}
+      ${rows ? `<div class="tbl"><table><tr><th>Setting</th><th>Change</th><th>Why</th></tr>${rows}</table></div>
+        <div class="row" style="margin-top:8px"><button class="btn asApply" data-bot="${bot}" data-id="${r.id}">Apply selected</button></div>` : '<p class="muted small">No changes suggested.</p>'}
+      ${r.rejected.length ? `<p class="muted small">Discarded (outside the limits): ${r.rejected.map(x => esc(`${x.setting}: ${x.why}`)).join('; ')}</p>` : ''}
+      ${r.apply_error ? `<p class="neg small">Auto-apply failed: ${esc(r.apply_error)}</p>` : ''}</div>`;
+  }).join('');
+  document.querySelectorAll('.asApply').forEach(b => b.onclick = () => {
+    const picks = [...document.querySelectorAll(`.asPick[data-bot="${b.dataset.bot}"]:checked:not(:disabled)`)].map(x => x.value);
+    if (!picks.length) return toast('Tick the changes to apply first', true);
+    act(async () => { await api('/api/assist/apply', {bot: b.dataset.bot, review_id: Number(b.dataset.id), settings: picks}, {raw: true}); refreshAssist(); }, 'Applied');
+  });
+}
+['asModel', 'asMode', 'asInterval'].forEach(id => $(id).addEventListener('input', () => asTouched = true));
+$('asBots').addEventListener('change', () => asTouched = true);
+$('asProvider').onchange = async () => { asTouched = true; $('asModel').value = ''; fillModels(await loadAssistModels($('asProvider').value)); };
+$('asModel').addEventListener('change', () => fillModels(asModels[$('asProvider').value] || []));
+$('asSave').onclick = () => act(async () => {
+  const body = {provider: $('asProvider').value, model: $('asModel').value.trim(), mode: $('asMode').value,
+    interval_hours: Number($('asInterval').value), bots: [...$('asBots').querySelectorAll('input:checked')].map(x => x.value)};
+  if ($('asOrKey').value) body.openrouter_key = $('asOrKey').value;
+  if ($('asZaiKey').value) body.zai_key = $('asZaiKey').value;
+  if ($('asOrClear').checked) body.clear_openrouter_key = true;
+  if ($('asZaiClear').checked) body.clear_zai_key = true;
+  // a key added in this save makes its provider available: save the key first, then the choice
+  if (body.openrouter_key || body.zai_key || body.clear_openrouter_key || body.clear_zai_key) {
+    await api('/api/assist/settings', {openrouter_key: body.openrouter_key, zai_key: body.zai_key,
+      clear_openrouter_key: body.clear_openrouter_key, clear_zai_key: body.clear_zai_key}, {raw: true});
+    asModels = {};
+  }
+  await api('/api/assist/settings', {provider: body.provider, model: body.model, mode: body.mode, interval_hours: body.interval_hours, bots: body.bots}, {raw: true});
+  ['asOrKey', 'asZaiKey'].forEach(id => $(id).value = '');
+  ['asOrClear', 'asZaiClear'].forEach(id => $(id).checked = false);
+  asTouched = false; refreshAssist();
+}, 'AI assist saved');
+$('asReview').onclick = () => act(async () => { await api('/api/assist/review', {}, {raw: true}); refreshAssist(); }, 'Review started (takes a minute)');
 
 // ---------- users ----------
 async function refreshUsers() {

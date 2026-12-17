@@ -112,6 +112,10 @@ services:
       ALPACA_PAPER_SECRET: ${HUB_ALPACA_PAPER_SECRET:?Set HUB_ALPACA_PAPER_SECRET}
       ALPACA_LIVE_KEY: ${HUB_ALPACA_LIVE_KEY:-}
       ALPACA_LIVE_SECRET: ${HUB_ALPACA_LIVE_SECRET:-}
+      # optional AI assist (System page): its provider's models only show once a key is set here or there
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      ZAI_API_KEY: ${ZAI_API_KEY:-}
+      ZAI_BASE_URL: ${ZAI_BASE_URL:-https://api.z.ai/api/paas/v4}
       DATA_SOURCE: ${DATA_SOURCE:-alpaca}
       SESSION_HOURS: ${SESSION_HOURS:-12}
       TZ: ${TZ:-America/Chicago}

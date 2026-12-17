@@ -328,6 +328,23 @@
       <div class="card"><h3>Storage</h3><div class="tbl"><table id="sysDisk"></table></div></div>
       <div class="card"><h3>Data migration into this stack</h3><div class="tbl"><table id="sysMig"></table></div></div>
     </div>
+    <div class="card" style="margin-top:14px">
+      <div class="row between"><h3>AI assist <span class="muted small">(optional)</span></h3><span class="row"><button class="btn" id="asReview">Review now</button></span></div>
+      <p class="muted small" style="margin:0 0 10px">An LLM reviews each bot's track record and suggests small changes to its trading settings, within fixed limits. The bots predict, learn and trade the same way without it. It sees only aggregate stats (graded predictions, calibration, trade results, settings), never keys or balances.</p>
+      <div class="form">
+        <div class="field"><label for="asProvider">Provider</label><select id="asProvider"></select></div>
+        <div class="field"><label for="asModel">Model</label><input id="asModel" list="asModelList" autocomplete="off" placeholder="pick or type a model id"><datalist id="asModelList"></datalist>
+          <span class="muted small" id="asModelInfo"></span></div>
+        <div class="field"><label for="asMode">Mode</label><select id="asMode"><option value="off">Off</option><option value="suggest">Suggest (you apply)</option><option value="auto">Auto-apply safe changes</option></select>
+          <span class="muted small">Auto-apply: paper-trading bots only, never more risk, never min edge or horizon.</span></div>
+        <div class="field"><label for="asInterval">Review every (hours)</label><input id="asInterval" type="number" min="6" max="168"></div>
+        <div class="field"><label>Bots</label><span class="row" id="asBots"></span></div>
+        <div class="field"><label for="asOrKey">OpenRouter API key</label><input id="asOrKey" type="password" autocomplete="off"><label class="muted small chk"><input type="checkbox" id="asOrClear"> remove saved key</label></div>
+        <div class="field"><label for="asZaiKey">Z.ai API key</label><input id="asZaiKey" type="password" autocomplete="off"><label class="muted small chk"><input type="checkbox" id="asZaiClear"> remove saved key</label></div>
+      </div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" id="asSave">Save</button><span class="muted small" id="asNote"></span></div>
+      <div id="asReviews" style="margin-top:12px"></div>
+    </div>
   </section>
 
   <!-- ======================= USERS ======================= -->

@@ -124,6 +124,8 @@ Match these to your Traefik:
 
 **"PCBP/CPTB isn't reachable" now and then:** the hub retries a dropped connection or a restarting bot for about a second before showing an error. If it still shows, look at that bot's **Memory** check and container log (Portainer → Containers → the bot → **Logs**; a restart from running out of memory shows as `OOMKilled` under **Inspect**). "Didn't answer within …s" means it was too busy, usually while training.
 
+**AI assist (optional):** set `OPENROUTER_API_KEY` and/or `ZAI_API_KEY` in the stack (or enter them on the System page), then pick the provider and model there. A provider's models only show once its key is set. See "AI assist" in the main README for what it may change.
+
 **Locked out?**
 - **Forgot the password:** Containers → `predictions-bot` → Console → `python -m app.reset_password NEW_PASSWORD` (resets the first admin).
 - **Lost the phone with the 2FA app:** another admin resets your 2FA on the Users page. If you're the only admin: Console → `python -m app.reset_password NEW_PASSWORD --reset-2fa`.

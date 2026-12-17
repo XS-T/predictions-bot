@@ -343,7 +343,7 @@ class Monitor:
 
     def tick(self):
         for name, fn in (("bots", self.check_bots), ("hub", self.check_hub), ("validate", self.check_validation),
-                         ("backup", self.check_backup)):
+                         ("backup", self.check_backup), ("assist", self.check_assist)):
             try:
                 fn()
             except Exception as e:  # noqa: BLE001
@@ -516,6 +516,12 @@ class Monitor:
         msg = details[0] if len(details) == 1 else "\n".join(f"{LABELS[b]}: {d}" for b, d in hits if d)
         alerts.raise_alert(level, "hub", "validation", f"{names}: check {state}: {name}", msg,
                            key=f"val:many:{name}:{state}", cooldown=cooldown)
+
+    def check_assist(self):
+        """The optional AI review, when it's switched on and due (runs in the background)."""
+        from . import assist
+        if assist.due():
+            threading.Thread(target=assist.run_review, args=("scheduled",), daemon=True, name="ai-assist").start()
 
     def check_backup(self):
         hour = int(get_setting("backup_hour", 3))
